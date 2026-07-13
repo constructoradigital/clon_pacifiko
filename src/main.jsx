@@ -16,6 +16,7 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MoreVertical,
   Minus,
   Package,
   ScanBarcode,
@@ -746,7 +747,7 @@ function CustomerPage({
   );
 }
 
-function StaffPage({ authUser, categories, onCreateProduct, onDeleteProduct, onLogout, onRefreshData, onSubmitSale, orders, products }) {
+function StaffPage({ adminCatalog, authUser, categories, onCreateEntity, onCreateProduct, onDeleteEntity, onDeleteProduct, onLogout, onRefreshData, onSubmitSale, onUpdateEntity, onUpdateProduct, orders, products }) {
   if (authUser.role === 'cajero') {
     return (
       <CashierDashboard
@@ -762,20 +763,28 @@ function StaffPage({ authUser, categories, onCreateProduct, onDeleteProduct, onL
   return (
     <AdminDashboard
       authUser={authUser}
+      catalog={adminCatalog}
       categories={categories}
+      onCreateEntity={onCreateEntity}
       onCreateProduct={onCreateProduct}
+      onDeleteEntity={onDeleteEntity}
       onDeleteProduct={onDeleteProduct}
       onLogout={onLogout}
       onRefreshData={onRefreshData}
       onSubmitSale={onSubmitSale}
+      onUpdateEntity={onUpdateEntity}
+      onUpdateProduct={onUpdateProduct}
       orders={orders}
       products={products}
     />
   );
 }
 
-function AdminDashboard({ authUser, categories, onCreateProduct, onDeleteProduct, onLogout, onRefreshData, onSubmitSale, orders, products }) {
+function AdminDashboard({ authUser, catalog, categories, onCreateEntity, onCreateProduct, onDeleteEntity, onDeleteProduct, onLogout, onRefreshData, onSubmitSale, onUpdateEntity, onUpdateProduct, orders, products }) {
   const [mode, setMode] = useState('dashboard');
+  const [staffSearch, setStaffSearch] = useState('');
+  const [sidebarExpanded, setSidebarExpanded] = useState(true);
+  const cleanStaffSearch = normalizeText(staffSearch);
   const lowStock = products.filter((product) => product.stock <= 6);
   const posOrders = orders.filter((order) => order.channel === 'pos');
   const ecommerceOrders = orders.filter((order) => order.channel !== 'pos');
@@ -795,7 +804,9 @@ function AdminDashboard({ authUser, categories, onCreateProduct, onDeleteProduct
       items: [
         { id: 'products', icon: Package, label: 'Products' },
         { id: 'categories', icon: Boxes, label: 'Categories' },
+        { id: 'subcategories', icon: Tags, label: 'Subcategories' },
         { id: 'brands', icon: Tags, label: 'Brands' },
+        { id: 'ecommerceSections', icon: Store, label: 'Ecommerce sections' },
         { id: 'inventory', icon: Building2, label: 'Inventory' },
       ],
     },
@@ -824,11 +835,85 @@ function AdminDashboard({ authUser, categories, onCreateProduct, onDeleteProduct
       ],
     },
   ];
+  const hasStaffSearch = Boolean(cleanStaffSearch);
+  const showStaffSearch = mode !== 'pos';
+  const searchPlaceholderByMode = {
+    brands: 'Buscar marcas o lineas...',
+    categories: 'Buscar categorias...',
+    subcategories: 'Buscar subcategorias...',
+    customers: 'Buscar clientes...',
+    dashboard: 'Buscar inventario o movimientos...',
+    ecommerceSections: 'Buscar secciones ecommerce...',
+    hr: 'Buscar reportes de personal...',
+    inventory: 'Buscar productos del inventario...',
+    permissions: 'Buscar permisos...',
+    products: 'Buscar productos...',
+    reports: 'Buscar reportes...',
+    sales: 'Buscar ventas y pedidos...',
+    settings: 'Buscar configuracion...',
+    stores: 'Buscar tiendas...',
+    suppliers: 'Buscar proveedores...',
+    users: 'Buscar usuarios...',
+  };
+  const filteredProducts = hasStaffSearch
+    ? products.filter((product) => normalizeProduct(product).includes(cleanStaffSearch))
+    : products;
+  const filteredOrders = hasStaffSearch
+    ? orders.filter((order) => normalizeOrder(order).includes(cleanStaffSearch))
+    : orders;
+  const filteredDashboardProducts = hasStaffSearch
+    ? (lowStock.length ? lowStock : products).filter((product) => normalizeProduct(product).includes(cleanStaffSearch))
+    : (lowStock.length ? lowStock : products.slice(0, 8));
+  const filteredDashboardOrders = hasStaffSearch
+    ? orders.filter((order) => normalizeOrder(order).includes(cleanStaffSearch)).slice(0, 8)
+    : orders.slice(0, 8);
+  const categoryItems = (catalog.categories || []).map((category) => ({
+    ...category,
+    productCount: products.filter((product) => product.categoryId === category.id || product.category === category.name).length,
+  }));
+  const subcategoryItems = (catalog.subcategories || []).map((subcategory) => ({
+    ...subcategory,
+    categoryName: catalog.categories?.find((category) => category.id === subcategory.categoryId)?.name || '',
+    productCount: products.filter((product) => product.subcategoryId === subcategory.id || product.subcategory === subcategory.name).length,
+  }));
+  const ecommerceSectionItems = (catalog.ecommerceSections || []).map((section) => ({
+    ...section,
+    productCount: products.filter((product) => product.sectionId === section.id || product.section === section.name).length,
+  }));
+  const reportItems = [
+    { label: 'Ventas POS', value: posOrders.length },
+    { label: 'Pedidos ecommerce', value: ecommerceOrders.length },
+    { label: 'Inventario bajo', value: lowStock.length },
+  ];
+  const hrItems = [
+    { label: 'Cajeros activos', value: '1' },
+    { label: 'Turnos', value: 'Pendiente' },
+    { label: 'Rendimiento por cajero', value: 'Preparado' },
+  ];
+  const settingItems = [
+    { label: 'Base de datos', value: 'PostgreSQL' },
+    { label: 'Moneda', value: 'GTQ' },
+    { label: 'Roles', value: '3' },
+  ];
+
+  function selectMode(nextMode) {
+    setMode(nextMode);
+    setStaffSearch('');
+    setSidebarExpanded(nextMode !== 'pos');
+  }
 
   return (
-    <section className="admin-dashboard">
+    <section className={mode === 'pos' && !sidebarExpanded ? 'admin-dashboard sidebar-collapsed' : 'admin-dashboard'}>
       <aside className="admin-sidebar">
         <img src="/brand/el-polvorin-dark-bg.png" alt="Armeria El Polvorin" />
+        <button
+          aria-label={sidebarExpanded ? 'Contraer menu' : 'Expandir menu'}
+          className="sidebar-toggle"
+          type="button"
+          onClick={() => setSidebarExpanded(!sidebarExpanded)}
+        >
+          {sidebarExpanded ? <ChevronLeft size={18} /> : <Menu size={18} />}
+        </button>
         <nav>
           {menuGroups.map((group) => (
             <div className="admin-menu-group" key={group.label}>
@@ -836,8 +921,8 @@ function AdminDashboard({ authUser, categories, onCreateProduct, onDeleteProduct
               {group.items.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <button className={mode === item.id ? 'active' : ''} key={item.id} type="button" onClick={() => setMode(item.id)}>
-                    <Icon size={18} /> {item.label}
+                  <button className={mode === item.id ? 'active' : ''} key={item.id} type="button" onClick={() => selectMode(item.id)}>
+                    <Icon size={18} /> <span>{item.label}</span>
                   </button>
                 );
               })}
@@ -853,15 +938,22 @@ function AdminDashboard({ authUser, categories, onCreateProduct, onDeleteProduct
       </aside>
       <div className="admin-workspace">
         <div className="admin-topbar">
-          <div className="admin-search">
-            <Search size={18} />
-            <input placeholder="Search pages, products, settings..." />
-          </div>
-          <div>
-            <span>{authUser.role}</span>
-            <h1>Dashboard administrativo</h1>
-          </div>
-          <button type="button" onClick={onRefreshData}>Actualizar</button>
+          {showStaffSearch && (
+            <form className="admin-search" onSubmit={(event) => event.preventDefault()}>
+              <Search size={18} />
+              <input
+                onChange={(event) => setStaffSearch(event.target.value)}
+                placeholder={searchPlaceholderByMode[mode] || 'Buscar en esta seccion...'}
+                value={staffSearch}
+              />
+              {staffSearch && (
+                <button aria-label="Limpiar busqueda" type="button" onClick={() => setStaffSearch('')}>
+                  <X size={16} />
+                </button>
+              )}
+            </form>
+          )}
+          <span className="admin-role-pill">{authUser.role}</span>
         </div>
         {mode === 'dashboard' && (
           <>
@@ -872,25 +964,27 @@ function AdminDashboard({ authUser, categories, onCreateProduct, onDeleteProduct
               <MetricCard icon={Users} label="Pedidos ecommerce" value={ecommerceOrders.length} />
             </div>
             <div className="dashboard-grid">
-              <InventoryTable products={lowStock.length ? lowStock : products.slice(0, 8)} title={lowStock.length ? 'Alertas de inventario' : 'Inventario reciente'} />
-              <OrdersPanel orders={orders.slice(0, 8)} title="Movimientos recientes" />
+              <InventoryTable products={filteredDashboardProducts} title={lowStock.length ? 'Alertas de inventario' : 'Inventario reciente'} />
+              <OrdersPanel orders={filteredDashboardOrders} title="Movimientos recientes" />
             </div>
           </>
         )}
-        {mode === 'inventory' && <InventoryTable canDelete onDeleteProduct={onDeleteProduct} products={products} title="Inventario completo" />}
-        {mode === 'products' && <ProductAdmin categories={categories} onCreateProduct={onCreateProduct} products={products} />}
-        {mode === 'sales' && <OrdersPanel orders={orders} title="Ventas y pedidos" />}
+        {mode === 'inventory' && <InventoryManager catalog={catalog} products={filteredProducts} title={hasStaffSearch ? 'Inventario filtrado' : 'Inventario completo'} />}
+        {mode === 'products' && <ProductAdmin catalog={catalog} categories={categories} onCreateProduct={onCreateProduct} onUpdateProduct={onUpdateProduct} products={filteredProducts} />}
+        {mode === 'sales' && <OrdersPanel orders={filteredOrders} title={hasStaffSearch ? 'Ventas y pedidos filtrados' : 'Ventas y pedidos'} />}
         {mode === 'pos' && <PosPanel onRefreshData={onRefreshData} onSubmitSale={onSubmitSale} products={products} />}
-        {mode === 'categories' && <AdminInfoPanel icon={Boxes} title="Categorias" items={categories.map((category) => ({ label: category, value: products.filter((product) => product.category === category).length }))} />}
-        {mode === 'brands' && <AdminInfoPanel icon={Tags} title="Marcas y lineas" items={[{ label: 'El Polvorin', value: 'Marca propia' }, { label: 'Proveedores tacticos', value: 'Pendiente DB' }, { label: 'Importados', value: 'Pendiente DB' }]} />}
-        {mode === 'customers' && <AdminInfoPanel icon={Users} title="Clientes" items={[{ label: 'Clientes registrados', value: 'Modulo DB' }, { label: 'Pedidos personalizados', value: 'Activo' }, { label: 'Busquedas guardadas', value: 'Activo' }]} />}
-        {mode === 'suppliers' && <AdminInfoPanel icon={Truck} title="Proveedores" items={[{ label: 'Proveedores activos', value: 'Por registrar' }, { label: 'Compras pendientes', value: '0' }, { label: 'Recepcion de inventario', value: 'Preparado' }]} />}
-        {mode === 'reports' && <AdminInfoPanel icon={BarChart3} title="Reportes" items={[{ label: 'Ventas POS', value: posOrders.length }, { label: 'Pedidos ecommerce', value: ecommerceOrders.length }, { label: 'Inventario bajo', value: lowStock.length }]} />}
-        {mode === 'hr' && <AdminInfoPanel icon={ClipboardIcon} title="HR Reports" items={[{ label: 'Cajeros activos', value: '1' }, { label: 'Turnos', value: 'Pendiente' }, { label: 'Rendimiento por cajero', value: 'Preparado' }]} />}
-        {mode === 'users' && <AdminInfoPanel icon={UserCog} title="Usuarios" items={[{ label: 'Administrador', value: 'Activo' }, { label: 'Cajero', value: 'Activo' }, { label: 'Cliente demo', value: 'Activo' }]} />}
-        {mode === 'permissions' && <AdminInfoPanel icon={Shield} title="Permisos" items={[{ label: 'Admin', value: 'Todo' }, { label: 'Cajero', value: 'POS' }, { label: 'Cliente', value: 'Compras' }]} />}
-        {mode === 'stores' && <AdminInfoPanel icon={Store} title="Tiendas" items={[{ label: 'Tienda fisica', value: 'Principal' }, { label: 'Ecommerce', value: 'Activo' }, { label: 'Caja', value: 'Abierta' }]} />}
-        {mode === 'settings' && <AdminInfoPanel icon={Settings} title="Configuracion" items={[{ label: 'Base de datos', value: 'PostgreSQL' }, { label: 'Moneda', value: 'GTQ' }, { label: 'Roles', value: '3' }]} />}
+        {mode === 'categories' && <EntityManager entity="categories" fields={categoryFields} icon={Boxes} items={filterEntityItems(categoryItems, cleanStaffSearch)} metric={(item) => `${item.productCount || 0} productos`} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Categorias" />}
+        {mode === 'subcategories' && <EntityManager entity="subcategories" fields={subcategoryFields(catalog.categories || [])} icon={Tags} items={filterEntityItems(subcategoryItems, cleanStaffSearch)} metric={(item) => `${item.categoryName || 'Sin categoria'} · ${item.productCount || 0} productos`} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Subcategorias" />}
+        {mode === 'brands' && <EntityManager entity="brands" fields={brandFields} icon={Tags} items={filterEntityItems(catalog.brands || [], cleanStaffSearch)} metric={(item) => item.status || 'Activa'} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Marcas y lineas" />}
+        {mode === 'ecommerceSections' && <EntityManager entity="ecommerceSections" fields={ecommerceSectionFields} icon={Store} items={filterEntityItems(ecommerceSectionItems, cleanStaffSearch)} metric={(item) => `Orden ${item.sortOrder || '-'} - ${item.productCount || 0} productos`} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Secciones ecommerce" />}
+        {mode === 'customers' && <EntityManager entity="customers" fields={customerFields(catalog.stores || [])} icon={Users} items={filterEntityItems(catalog.customers || [], cleanStaffSearch)} metric={(item) => item.email || item.phone || 'Cliente'} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Clientes" />}
+        {mode === 'suppliers' && <EntityManager entity="suppliers" fields={supplierFields} icon={Truck} items={filterEntityItems(catalog.suppliers || [], cleanStaffSearch)} metric={(item) => item.contact || item.status || 'Proveedor'} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Proveedores" />}
+        {mode === 'reports' && <AdminInfoPanel icon={BarChart3} title="Reportes" items={filterInfoItems(reportItems, cleanStaffSearch)} />}
+        {mode === 'hr' && <AdminInfoPanel icon={ClipboardIcon} title="HR Reports" items={filterInfoItems(hrItems, cleanStaffSearch)} />}
+        {mode === 'users' && <EntityManager entity="users" fields={userFields} icon={UserCog} items={filterEntityItems(catalog.users || [], cleanStaffSearch)} metric={(item) => item.role || 'usuario'} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Usuarios" />}
+        {mode === 'permissions' && <EntityManager entity="permissions" fields={permissionFields} icon={Shield} items={filterEntityItems(catalog.permissions || [], cleanStaffSearch)} metric={(item) => item.scope || item.status || 'Permiso'} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Permisos" />}
+        {mode === 'stores' && <EntityManager entity="stores" fields={storeFields} icon={Store} items={filterEntityItems(catalog.stores || [], cleanStaffSearch)} metric={(item) => item.address || item.status || 'Tienda'} onCreate={onCreateEntity} onDelete={onDeleteEntity} onUpdate={onUpdateEntity} title="Tiendas" />}
+        {mode === 'settings' && <AdminInfoPanel icon={Settings} title="Configuracion" items={filterInfoItems(settingItems, cleanStaffSearch)} />}
       </div>
     </section>
   );
@@ -902,14 +996,18 @@ function AdminInfoPanel({ icon: Icon, items, title }) {
       <div className="section-heading">
         <h2><Icon size={20} /> {title}</h2>
       </div>
-      <div className="admin-info-list">
-        {items.map((item) => (
-          <article key={item.label}>
-            <span>{item.label}</span>
-            <strong>{item.value}</strong>
-          </article>
-        ))}
-      </div>
+      {items.length ? (
+        <div className="admin-info-list">
+          {items.map((item) => (
+            <article key={item.label}>
+              <span>{item.label}</span>
+              <strong>{item.value}</strong>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="empty-state">No hay resultados en esta seccion.</div>
+      )}
     </div>
   );
 }
@@ -984,18 +1082,221 @@ function OrdersPanel({ orders, title }) {
   );
 }
 
-function ProductAdmin({ categories, onCreateProduct, products }) {
-  const [form, setForm] = useState({
+const categoryFields = [
+  { name: 'name', label: 'Nombre', required: true },
+  { name: 'description', label: 'Descripcion' },
+  { name: 'status', label: 'Estado' },
+];
+function subcategoryFields(categories) {
+  return [
+    { name: 'name', label: 'Nombre', required: true },
+    { name: 'categoryId', label: 'Categoria principal', options: categories },
+    { name: 'status', label: 'Estado' },
+  ];
+}
+const brandFields = [
+  { name: 'name', label: 'Nombre', required: true },
+  { name: 'notes', label: 'Notas' },
+  { name: 'status', label: 'Estado' },
+];
+const supplierFields = [
+  { name: 'name', label: 'Nombre', required: true },
+  { name: 'contact', label: 'Contacto' },
+  { name: 'phone', label: 'Telefono' },
+  { name: 'status', label: 'Estado' },
+];
+const permissionFields = [
+  { name: 'name', label: 'Rol o permiso', required: true },
+  { name: 'scope', label: 'Alcance' },
+  { name: 'status', label: 'Estado' },
+];
+const storeFields = [
+  { name: 'name', label: 'Nombre', required: true },
+  { name: 'address', label: 'Direccion' },
+  { name: 'status', label: 'Estado' },
+];
+const ecommerceSectionFields = [
+  { name: 'name', label: 'Nombre', required: true },
+  { name: 'sortOrder', label: 'Orden', type: 'number' },
+  { name: 'status', label: 'Estado' },
+];
+const userFields = [
+  { name: 'name', label: 'Nombre', required: true },
+  { name: 'email', label: 'Correo', required: true, type: 'email' },
+  { name: 'phone', label: 'Telefono' },
+  { name: 'role', label: 'Rol', options: [{ id: 'administrador', name: 'Administrador' }, { id: 'cajero', name: 'Cajero' }, { id: 'cliente', name: 'Cliente' }] },
+  { name: 'password', label: 'Password nuevo', type: 'password' },
+];
+
+function customerFields(stores) {
+  return [
+    { name: 'name', label: 'Nombre', required: true },
+    { name: 'email', label: 'Correo', type: 'email' },
+    { name: 'phone', label: 'Telefono' },
+    { name: 'storeId', label: 'Tienda asignada', options: stores },
+    { name: 'status', label: 'Estado' },
+  ];
+}
+
+function EntityManager({ entity, fields, icon: Icon, items, metric, onCreate, onDelete, onUpdate, title }) {
+  const emptyForm = fields.reduce((acc, field) => ({ ...acc, [field.name]: field.options?.[0]?.id || '' }), {});
+  const [editingId, setEditingId] = useState('');
+  const [form, setForm] = useState(emptyForm);
+  const [formOpen, setFormOpen] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState('');
+  const [status, setStatus] = useState({ error: false, loading: false, message: '' });
+
+  function startCreate() {
+    setEditingId('');
+    setForm(emptyForm);
+    setFormOpen(true);
+    setStatus({ error: false, loading: false, message: '' });
+  }
+
+  function startEdit(item) {
+    setEditingId(item.id);
+    setForm(fields.reduce((acc, field) => ({ ...acc, [field.name]: item[field.name] || '' }), {}));
+    setFormOpen(true);
+    setOpenMenuId('');
+    setStatus({ error: false, loading: false, message: '' });
+  }
+
+  function reset() {
+    setEditingId('');
+    setForm(emptyForm);
+    setFormOpen(false);
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setStatus({ error: false, loading: true, message: '' });
+    try {
+      if (editingId) {
+        await onUpdate(entity, editingId, form);
+      } else {
+        await onCreate(entity, form);
+      }
+      reset();
+      setStatus({ error: false, loading: false, message: 'Guardado.' });
+    } catch (error) {
+      setStatus({ error: true, loading: false, message: error.message });
+    }
+  }
+
+  return (
+    <div className="admin-crud">
+      <div className="inventory-panel">
+        <div className="section-heading entity-heading">
+          <h2><Icon size={20} /> {title}</h2>
+          <button type="button" onClick={startCreate}><Plus size={16} /> Agregar</button>
+        </div>
+        {formOpen && (
+          <Modal title={editingId ? `Editar ${title.toLowerCase()}` : `Agregar ${title.toLowerCase()}`} onClose={reset}>
+            <form className="admin-form modal-form" onSubmit={submit}>
+              <div className="responsive-form-grid">
+                {fields.map((field) => (
+                  <FieldControl key={field.name} label={field.label}>
+                    {field.options ? (
+                      <select name={field.name} onChange={(event) => setForm({ ...form, [field.name]: event.target.value })} value={form[field.name] || ''}>
+                        {field.options.map((option) => (
+                          <option key={option.id} value={option.id}>{option.name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        name={field.name}
+                        onChange={(event) => setForm({ ...form, [field.name]: event.target.value })}
+                        placeholder={field.label}
+                        required={field.required}
+                        type={field.type || 'text'}
+                        value={form[field.name] || ''}
+                      />
+                    )}
+                  </FieldControl>
+                ))}
+              </div>
+              <div className="form-row compact-actions">
+                <button type="submit" disabled={status.loading}>{status.loading ? 'Guardando...' : editingId ? 'Actualizar' : 'Guardar'}</button>
+                <button className="secondary-button" type="button" onClick={reset}>Cancelar</button>
+              </div>
+              {status.message && <p className={status.error ? 'form-message error' : 'form-message'}>{status.message}</p>}
+            </form>
+          </Modal>
+        )}
+        <div className="entity-list">
+          {items.length ? items.map((item) => (
+            <article key={item.id}>
+              <div>
+                <strong>{item.name || item.email || item.id}</strong>
+                <span>{metric(item)}</span>
+              </div>
+              <div className="row-actions">
+                <button aria-label="Acciones" className="icon-button" type="button" onClick={() => setOpenMenuId(openMenuId === item.id ? '' : item.id)}>
+                  <MoreVertical size={17} />
+                </button>
+                {openMenuId === item.id && (
+                  <div className="action-menu">
+                    <button type="button" onClick={() => startEdit(item)}>Editar</button>
+                    <button className="danger-action" type="button" onClick={() => { setOpenMenuId(''); onDelete(entity, item.id); }}>Eliminar</button>
+                  </div>
+                )}
+              </div>
+            </article>
+          )) : <div className="empty-state">No hay registros.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Modal({ children, onClose, title }) {
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+      <section className="modal-panel" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-header">
+          <h2>{title}</h2>
+          <button aria-label="Cerrar modal" className="icon-button" type="button" onClick={onClose}><X size={18} /></button>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+function FieldControl({ children, label }) {
+  return (
+    <label className="field-control">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function ProductAdmin({ catalog, categories, onCreateProduct, onUpdateProduct, products }) {
+  const emptyProductForm = {
     badge: 'Nuevo',
-    category: categories[0] || 'Equipo tactico',
+    brandId: catalog.brands?.[0]?.id || '',
+    categoryId: catalog.categories?.[0]?.id || '',
+    cost: '',
     image: '',
     name: '',
     oldPrice: '',
     price: '',
-    section: 'Equipo tactico',
+    sectionId: catalog.ecommerceSections?.[0]?.id || '',
+    storeId: catalog.stores?.[0]?.id || '',
+    subcategoryId: catalog.subcategories?.[0]?.id || '',
     stock: '',
-  });
+  };
+  const [form, setForm] = useState(emptyProductForm);
+  const [formOpen, setFormOpen] = useState(false);
   const [status, setStatus] = useState({ error: false, loading: false, message: '' });
+  const [editingProduct, setEditingProduct] = useState(null);
+
+  useEffect(() => {
+    if (!formOpen && !editingProduct) {
+      setForm(emptyProductForm);
+    }
+  }, [catalog.brands?.length, catalog.categories?.length, catalog.ecommerceSections?.length, catalog.stores?.length, catalog.subcategories?.length]);
 
   function updateField(event) {
     setForm({ ...form, [event.target.name]: event.target.value });
@@ -1005,49 +1306,225 @@ function ProductAdmin({ categories, onCreateProduct, products }) {
     event.preventDefault();
     setStatus({ error: false, loading: true, message: '' });
     try {
-      await onCreateProduct(form);
-      setForm({ ...form, image: '', name: '', oldPrice: '', price: '', stock: '' });
-      setStatus({ error: false, loading: false, message: 'Producto cargado al ecommerce y POS.' });
+      if (editingProduct) {
+        await onUpdateProduct(editingProduct.id, form);
+      } else {
+        await onCreateProduct(form);
+      }
+      setForm(emptyProductForm);
+      setFormOpen(false);
+      setEditingProduct(null);
+      setStatus({ error: false, loading: false, message: 'Producto guardado para ecommerce y POS.' });
     } catch (error) {
       setStatus({ error: true, loading: false, message: error.message });
     }
   }
 
+  function editProduct(product) {
+    setEditingProduct(product);
+    setFormOpen(true);
+    setForm({
+      badge: product.badge || '',
+      brandId: product.brandId || catalog.brands?.[0]?.id || '',
+      categoryId: product.categoryId || catalog.categories?.find((category) => category.name === product.category)?.id || '',
+      cost: product.cost || '',
+      image: product.image || '',
+      name: product.name || '',
+      oldPrice: product.oldPrice || '',
+      price: product.price || '',
+      sectionId: product.sectionId || catalog.ecommerceSections?.find((section) => section.name === product.section)?.id || catalog.ecommerceSections?.[0]?.id || '',
+      storeId: product.storeId || catalog.stores?.[0]?.id || '',
+      subcategoryId: product.subcategoryId || catalog.subcategories?.find((subcategory) => subcategory.name === product.subcategory)?.id || '',
+      stock: product.stock || '',
+    });
+  }
+
+  function startCreate() {
+    setEditingProduct(null);
+    setForm(emptyProductForm);
+    setFormOpen(true);
+    setStatus({ error: false, loading: false, message: '' });
+  }
+
+  function closeEditor() {
+    setEditingProduct(null);
+    setForm(emptyProductForm);
+    setFormOpen(false);
+  }
+
+  const availableSubcategories = (catalog.subcategories || []).filter((subcategory) => (
+    !form.categoryId || subcategory.categoryId === form.categoryId
+  ));
+
   return (
-    <div className="admin-grid">
-      <form className="admin-form" onSubmit={submit}>
-        <h2>Cargar producto</h2>
-        <input name="name" onChange={updateField} placeholder="Nombre del producto" required value={form.name} />
-        <div className="form-row">
-          <input min="0" name="price" onChange={updateField} placeholder="Precio Q" required type="number" value={form.price} />
-          <input min="0" name="oldPrice" onChange={updateField} placeholder="Precio anterior" type="number" value={form.oldPrice} />
+    <div className="admin-crud">
+      <div className="inventory-panel">
+        <div className="section-heading entity-heading">
+          <h2>Productos</h2>
+          <button type="button" onClick={startCreate}><Plus size={16} /> Agregar producto</button>
         </div>
-        <div className="form-row">
-          <input min="0" name="stock" onChange={updateField} placeholder="Inventario" required type="number" value={form.stock} />
-          <input name="badge" onChange={updateField} placeholder="Etiqueta" value={form.badge} />
-        </div>
-        <div className="form-row">
-          <select name="section" onChange={updateField} value={form.section}>
-            {['Equipo tactico', 'Defensa personal', 'Herramientas', 'Accesorios', 'Iluminacion'].map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
-          <select name="category" onChange={updateField} value={form.category}>
-            {categories.map((category) => (
-              <option key={category} value={category}>{category}</option>
-            ))}
-          </select>
-        </div>
-        <input name="image" onChange={updateField} placeholder="URL de imagen opcional" value={form.image} />
-        <button type="submit" disabled={status.loading}>{status.loading ? 'Guardando...' : 'Guardar producto'}</button>
-        {status.message && <p className={status.error ? 'form-message error' : 'form-message'}>{status.message}</p>}
-      </form>
-      <InventoryTable products={products} />
+        {formOpen && (
+          <Modal title={editingProduct ? 'Editar producto' : 'Agregar producto'} onClose={closeEditor}>
+            <form className="admin-form modal-form" onSubmit={submit}>
+              <div className="responsive-form-grid product-form-grid">
+                <FieldControl label="Nombre del producto">
+                  <input name="name" onChange={updateField} placeholder="Nombre del producto" required value={form.name} />
+                </FieldControl>
+                <FieldControl label="Costo interno">
+                  <input min="0" name="cost" onChange={updateField} placeholder="Costo Q" required type="number" value={form.cost} />
+                </FieldControl>
+                <FieldControl label="Precio de venta">
+                  <input min="0" name="price" onChange={updateField} placeholder="Precio Q" required type="number" value={form.price} />
+                </FieldControl>
+                <FieldControl label="Precio anterior">
+                  <input min="0" name="oldPrice" onChange={updateField} placeholder="Precio anterior" type="number" value={form.oldPrice} />
+                </FieldControl>
+                <FieldControl label="Inventario inicial">
+                  <input min="0" name="stock" onChange={updateField} placeholder="Inventario" required type="number" value={form.stock} />
+                </FieldControl>
+                <FieldControl label="Etiqueta comercial">
+                  <input name="badge" onChange={updateField} placeholder="Etiqueta" value={form.badge} />
+                </FieldControl>
+                <FieldControl label="Sección del ecommerce">
+                  <select name="sectionId" onChange={updateField} value={form.sectionId}>
+                    <option value="">Seleccionar seccion ecommerce</option>
+                    {(catalog.ecommerceSections || []).map((section) => (
+                      <option key={section.id} value={section.id}>{section.name}</option>
+                    ))}
+                  </select>
+                </FieldControl>
+                <FieldControl label="Categoría">
+                  <select name="categoryId" onChange={(event) => setForm({ ...form, categoryId: event.target.value, subcategoryId: '' })} value={form.categoryId}>
+                    <option value="">Seleccionar categoria</option>
+                    {(catalog.categories || []).map((category) => (
+                      <option key={category.id} value={category.id}>{category.name}</option>
+                    ))}
+                  </select>
+                </FieldControl>
+                <FieldControl label="Subcategoría">
+                  <select name="subcategoryId" onChange={updateField} value={form.subcategoryId}>
+                    <option value="">Seleccionar subcategoria</option>
+                    {availableSubcategories.map((subcategory) => (
+                      <option key={subcategory.id} value={subcategory.id}>{subcategory.name}</option>
+                    ))}
+                  </select>
+                </FieldControl>
+                <FieldControl label="Marca">
+                  <select name="brandId" onChange={updateField} value={form.brandId}>
+                    <option value="">Seleccionar marca</option>
+                    {(catalog.brands || []).map((brand) => (
+                      <option key={brand.id} value={brand.id}>{brand.name}</option>
+                    ))}
+                  </select>
+                </FieldControl>
+                <FieldControl label="Tienda">
+                  <select name="storeId" onChange={updateField} value={form.storeId}>
+                    <option value="">Seleccionar tienda</option>
+                    {(catalog.stores || []).map((store) => (
+                      <option key={store.id} value={store.id}>{store.name}</option>
+                    ))}
+                  </select>
+                </FieldControl>
+                <FieldControl label="Imagen del producto">
+                  <input name="image" onChange={updateField} placeholder="URL de imagen opcional" value={form.image} />
+                </FieldControl>
+              </div>
+              <div className="form-row compact-actions">
+                <button type="submit" disabled={status.loading}>{status.loading ? 'Guardando...' : editingProduct ? 'Actualizar producto' : 'Guardar producto'}</button>
+                <button className="secondary-button" type="button" onClick={closeEditor}>Cancelar</button>
+              </div>
+              {status.message && <p className={status.error ? 'form-message error' : 'form-message'}>{status.message}</p>}
+            </form>
+          </Modal>
+        )}
+        <InventoryTable canEdit catalog={catalog} onUpdateProduct={onUpdateProduct} products={products} onEditProduct={editProduct} />
+      </div>
     </div>
   );
 }
 
-function InventoryTable({ canDelete = false, onDeleteProduct, products, title = 'Inventario ecommerce' }) {
+function InventoryManager({ catalog, products, title }) {
+  const [brandFilter, setBrandFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [reportOpen, setReportOpen] = useState(false);
+
+  const filteredInventory = products.filter((product) => (
+    (categoryFilter === 'all' || product.categoryId === categoryFilter || product.category === categoryFilter)
+    && (brandFilter === 'all' || product.brandId === brandFilter || product.brand === brandFilter)
+  ));
+  const totalUnits = filteredInventory.reduce((sum, product) => sum + Number(product.stock || 0), 0);
+  const totalCost = filteredInventory.reduce((sum, product) => sum + Number(product.cost || 0) * Number(product.stock || 0), 0);
+  const totalValue = filteredInventory.reduce((sum, product) => sum + Number(product.price || 0) * Number(product.stock || 0), 0);
+  const totalMargin = totalValue - totalCost;
+  const marginPercent = totalValue > 0 ? (totalMargin / totalValue) * 100 : 0;
+  const lowStock = filteredInventory.filter((product) => Number(product.stock || 0) <= 6);
+  const costLabel = new Intl.NumberFormat('es-GT', { currency: 'GTQ', style: 'currency' }).format(totalCost).replace('GTQ', 'Q');
+  const moneyLabel = new Intl.NumberFormat('es-GT', { currency: 'GTQ', style: 'currency' }).format(totalValue).replace('GTQ', 'Q');
+  const marginLabel = new Intl.NumberFormat('es-GT', { currency: 'GTQ', style: 'currency' }).format(totalMargin).replace('GTQ', 'Q');
+  const categoryName = catalog.categories?.find((category) => category.id === categoryFilter)?.name || 'Todas';
+  const brandName = catalog.brands?.find((brand) => brand.id === brandFilter)?.name || 'Todas';
+
+  function resetFilters() {
+    setBrandFilter('all');
+    setCategoryFilter('all');
+  }
+
+  return (
+    <div className="inventory-manager">
+      <div className="inventory-toolbar">
+        <div>
+          <span>Filtros de inventario</span>
+          <strong>{title}</strong>
+        </div>
+        <select onChange={(event) => setCategoryFilter(event.target.value)} value={categoryFilter}>
+          <option value="all">Todas las categorias</option>
+          {(catalog.categories || []).map((category) => (
+            <option key={category.id} value={category.id}>{category.name}</option>
+          ))}
+        </select>
+        <select onChange={(event) => setBrandFilter(event.target.value)} value={brandFilter}>
+          <option value="all">Todas las marcas</option>
+          {(catalog.brands || []).map((brand) => (
+            <option key={brand.id} value={brand.id}>{brand.name}</option>
+          ))}
+        </select>
+        <button className="secondary-button" type="button" onClick={resetFilters}>Limpiar</button>
+        <button type="button" onClick={() => setReportOpen(!reportOpen)}><BarChart3 size={16} /> Reporte</button>
+      </div>
+      <div className="inventory-summary-grid">
+        <MetricCard icon={Package} label="Productos" value={filteredInventory.length} />
+        <MetricCard icon={Boxes} label="Unidades" value={totalUnits} />
+        <MetricCard icon={BarChart3} label="Inversion" value={costLabel} />
+        <MetricCard icon={CreditCard} label="Margen" value={marginLabel} />
+      </div>
+      {reportOpen && (
+        <div className="inventory-report">
+          <div className="section-heading">
+            <h2>Reporte de inventario</h2>
+          </div>
+          <div className="admin-info-list">
+            <article><span>Categoria</span><strong>{categoryName}</strong></article>
+            <article><span>Marca</span><strong>{brandName}</strong></article>
+            <article><span>Productos filtrados</span><strong>{filteredInventory.length}</strong></article>
+            <article><span>Unidades disponibles</span><strong>{totalUnits}</strong></article>
+            <article><span>Inversion en costo</span><strong>{costLabel}</strong></article>
+            <article><span>Venta estimada</span><strong>{moneyLabel}</strong></article>
+            <article><span>Margen estimado</span><strong>{marginLabel}</strong></article>
+            <article><span>Margen porcentual</span><strong>{marginPercent.toFixed(1)}%</strong></article>
+            <article><span>Alertas de stock</span><strong>{lowStock.length}</strong></article>
+          </div>
+          <InventoryTable products={lowStock} title="Productos con stock bajo en este reporte" />
+        </div>
+      )}
+      <InventoryTable products={filteredInventory} title="Detalle de inventario" />
+    </div>
+  );
+}
+
+function InventoryTable({ canDelete = false, canEdit = false, onDeleteProduct, onEditProduct, onUpdateProduct, products, title = 'Inventario ecommerce' }) {
+  const [openMenuId, setOpenMenuId] = useState('');
+  const hasActions = (canEdit && onEditProduct) || canDelete;
+
   return (
     <div className="inventory-panel">
       <div className="section-heading">
@@ -1059,31 +1536,45 @@ function InventoryTable({ canDelete = false, onDeleteProduct, products, title = 
             <img src={product.image} alt="" />
             <div>
               <strong>{product.name}</strong>
-              <span>{product.category}</span>
+              <span>{product.category}{product.subcategory ? ` · ${product.subcategory}` : ''}{product.brand ? ` · ${product.brand}` : ''}{product.store ? ` · ${product.store}` : ''}</span>
+              {(product.costLabel || product.marginLabel) && <span>Costo {product.costLabel || 'Q0.00'} · Margen {product.marginLabel || 'Q0.00'} ({product.marginPercentLabel || '0.0%'})</span>}
             </div>
             <b>{product.priceLabel}</b>
             <small className={product.stock < 6 ? 'stock low' : 'stock'}>{product.stock} disp.</small>
-            {canDelete && (
-              <button className="danger-icon" type="button" onClick={() => onDeleteProduct(product.id)}>
-                <Trash2 size={16} />
-              </button>
+            {hasActions && (
+              <div className="row-actions">
+                <button aria-label="Acciones de producto" className="icon-button" type="button" onClick={() => setOpenMenuId(openMenuId === product.id ? '' : product.id)}>
+                  <MoreVertical size={17} />
+                </button>
+                {openMenuId === product.id && (
+                  <div className="action-menu">
+                    {canEdit && onEditProduct && <button type="button" onClick={() => { setOpenMenuId(''); onEditProduct(product); }}>Editar</button>}
+                    {canDelete && <button className="danger-action" type="button" onClick={() => { setOpenMenuId(''); onDeleteProduct(product.id); }}>Eliminar</button>}
+                  </div>
+                )}
+              </div>
             )}
           </article>
         ))}
+        {!products.length && <div className="empty-state">No hay productos para mostrar.</div>}
       </div>
     </div>
   );
 }
 
-function PosPanel({ cashierMode = false, onSubmitSale, products }) {
+function PosPanel({ cashierMode = false, initialSearch = '', onSubmitSale, products }) {
   const [items, setItems] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState('Efectivo');
   const [customerName, setCustomerName] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState({ error: false, loading: false, message: '' });
 
+  useEffect(() => {
+    setSearch(initialSearch);
+  }, [initialSearch]);
+
   const filteredProducts = products
-    .filter((product) => !search || normalizeProduct(product).includes(search.toLowerCase()))
+    .filter((product) => !search || normalizeProduct(product).includes(normalizeText(search)))
     .slice(0, 12);
 
   const saleLines = items
@@ -1190,7 +1681,31 @@ function PosPanel({ cashierMode = false, onSubmitSale, products }) {
 }
 
 function normalizeProduct(product) {
-  return `${product.name} ${product.category} ${product.section}`.toLowerCase();
+  return normalizeText(`${product.name} ${product.category} ${product.subcategory || ''} ${product.brand || ''} ${product.section} ${product.badge || ''}`);
+}
+
+function normalizeOrder(order) {
+  const items = (order.items || []).map((item) => item.product?.name || item.productId || '').join(' ');
+  const customer = order.customer ? Object.values(order.customer).join(' ') : '';
+  return normalizeText(`${order.id} ${order.channel} ${order.status} ${order.totalLabel} ${customer} ${items}`);
+}
+
+function filterInfoItems(items, query) {
+  if (!query) return items;
+  return items.filter((item) => normalizeText(`${item.label} ${item.value}`).includes(query));
+}
+
+function filterEntityItems(items, query) {
+  if (!query) return items;
+  return items.filter((item) => normalizeText(Object.values(item).join(' ')).includes(query));
+}
+
+function normalizeText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 }
 
 function CartDrawer({ authUser, cart, checkoutStatus, onCheckout, onClose, onRemove, onUpdate, open }) {
@@ -1274,6 +1789,17 @@ function CartDrawer({ authUser, cart, checkoutStatus, onCheckout, onClose, onRem
 
 function App() {
   const [activePage, setActivePage] = useState(getInitialPage);
+  const [adminCatalog, setAdminCatalog] = useState({
+    brands: [],
+    categories: [],
+    customers: [],
+    ecommerceSections: [],
+    permissions: [],
+    stores: [],
+    subcategories: [],
+    suppliers: [],
+    users: [],
+  });
   const [allProducts, setAllProducts] = useState([]);
   const [authUser, setAuthUser] = useState(null);
   const [cart, setCart] = useState(EMPTY_CART);
@@ -1314,6 +1840,7 @@ function App() {
 
   useEffect(() => {
     if (authUser?.role === 'cliente') loadCustomerData();
+    if (authUser && ['administrador', 'cajero'].includes(authUser.role)) loadAdminCatalog();
   }, [authUser]);
 
   function navigate(page) {
@@ -1334,6 +1861,11 @@ function App() {
     setHome(homePayload);
     setCart(cartPayload.cart || EMPTY_CART);
     setAllProducts(productsPayload.products || []);
+  }
+
+  async function loadAdminCatalog() {
+    const catalogPayload = await api('/admin/catalog');
+    setAdminCatalog(catalogPayload);
   }
 
   async function login(form) {
@@ -1512,7 +2044,19 @@ function App() {
     });
     setAllProducts(payload.products || allProducts);
     await loadStorefront();
+    await loadAdminCatalog();
     setNotice('Producto cargado correctamente.');
+  }
+
+  async function updateProduct(productId, form) {
+    const payload = await api(`/admin/products/${encodeURIComponent(productId)}`, {
+      body: JSON.stringify(form),
+      method: 'PATCH',
+    });
+    setAllProducts(payload.products || allProducts);
+    await loadStorefront();
+    await loadAdminCatalog();
+    setNotice('Producto actualizado correctamente.');
   }
 
   async function deleteProduct(productId) {
@@ -1520,6 +2064,33 @@ function App() {
     setAllProducts(payload.products || []);
     await loadStorefront();
     setNotice('Producto eliminado del inventario.');
+  }
+
+  async function createEntity(entity, form) {
+    const payload = await api(`/admin/${entity}`, {
+      body: JSON.stringify(form),
+      method: 'POST',
+    });
+    setAdminCatalog(payload.catalog || { ...adminCatalog, [entity]: payload[entity] || [] });
+    await loadStorefront();
+    setNotice('Registro agregado.');
+  }
+
+  async function updateEntity(entity, entityId, form) {
+    const payload = await api(`/admin/${entity}/${encodeURIComponent(entityId)}`, {
+      body: JSON.stringify(form),
+      method: 'PATCH',
+    });
+    setAdminCatalog(payload.catalog || { ...adminCatalog, [entity]: payload[entity] || [] });
+    await loadStorefront();
+    setNotice('Registro actualizado.');
+  }
+
+  async function deleteEntity(entity, entityId) {
+    const payload = await api(`/admin/${entity}/${encodeURIComponent(entityId)}`, { method: 'DELETE' });
+    setAdminCatalog(payload.catalog || { ...adminCatalog, [entity]: payload[entity] || [] });
+    await loadStorefront();
+    setNotice('Registro eliminado.');
   }
 
   async function submitSale(salePayload) {
@@ -1572,13 +2143,18 @@ function App() {
       if (authUser.role === 'cliente') return <CustomerPage authUser={authUser} customOrders={customOrders} onCreateCustomOrder={createCustomOrder} onDeleteSearch={deleteSavedSearch} onRefresh={loadCustomerData} onRunSearch={searchProducts} onUpdateProfile={updateCustomerProfile} orders={orders} savedSearches={savedSearches} />;
       return (
         <StaffPage
+          adminCatalog={adminCatalog}
           authUser={authUser}
           categories={home.categories}
+          onCreateEntity={createEntity}
           onCreateProduct={createProduct}
+          onDeleteEntity={deleteEntity}
           onDeleteProduct={deleteProduct}
           onLogout={logout}
           onRefreshData={loadStorefront}
           onSubmitSale={submitSale}
+          onUpdateEntity={updateEntity}
+          onUpdateProduct={updateProduct}
           orders={orders}
           products={allProducts}
         />
@@ -1633,13 +2209,18 @@ function App() {
           </button>
         )}
         <StaffPage
+          adminCatalog={adminCatalog}
           authUser={authUser}
           categories={home.categories}
+          onCreateEntity={createEntity}
           onCreateProduct={createProduct}
+          onDeleteEntity={deleteEntity}
           onDeleteProduct={deleteProduct}
           onLogout={logout}
           onRefreshData={loadStorefront}
           onSubmitSale={submitSale}
+          onUpdateEntity={updateEntity}
+          onUpdateProduct={updateProduct}
           orders={orders}
           products={allProducts}
         />

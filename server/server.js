@@ -60,12 +60,24 @@ function formatMoney(value) {
 }
 
 function formatProduct(product) {
+  const price = Number(product.price) || 0;
+  const cost = Number(product.cost) || 0;
+  const margin = price - cost;
+  const marginPercent = price > 0 ? (margin / price) * 100 : 0;
   return {
     ...product,
-    priceLabel: formatMoney(product.price),
+    cost,
+    costLabel: formatMoney(cost),
+    margin,
+    marginLabel: formatMoney(margin),
+    marginPercent,
+    marginPercentLabel: `${marginPercent.toFixed(1)}%`,
+    priceLabel: formatMoney(price),
     oldPriceLabel: product.oldPrice ? formatMoney(product.oldPrice) : '',
   };
 }
+
+const adminEntities = ['brands', 'categories', 'customers', 'ecommerceSections', 'permissions', 'stores', 'subcategories', 'suppliers', 'users'];
 
 function publicUser(user) {
   return {
@@ -145,11 +157,12 @@ async function getProduct(productId) {
 
 async function saveCustomProduct(body, user) {
   const name = String(body.name || '').trim();
+  const cost = Number(body.cost || 0);
   const price = Number(body.price);
   const stock = Number(body.stock);
 
-  if (!name || !Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
-    const error = new Error('Nombre, precio e inventario son requeridos');
+  if (!name || !Number.isFinite(cost) || cost < 0 || !Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
+    const error = new Error('Nombre, costo, precio e inventario son requeridos');
     error.status = 400;
     throw error;
   }
@@ -157,12 +170,19 @@ async function saveCustomProduct(body, user) {
   const allProducts = await getAllProducts();
   const baseId = slugify(name);
   const id = allProducts.some((product) => product.id === baseId) ? `${baseId}-${Date.now().toString(36)}` : baseId;
-  const section = body.section || 'Equipo tactico';
-  const category = body.category || section;
+  const category = await resolveEntityLabel('categories', body.categoryId, body.category || body.section || 'Equipo tactico');
+  const subcategory = await resolveEntityLabel('subcategories', body.subcategoryId, body.subcategory || 'General');
+  const brand = await resolveEntityLabel('brands', body.brandId, body.brand || 'El Polvorin');
+  const store = await resolveEntityLabel('stores', body.storeId, body.store || 'Tienda central');
+  const section = await resolveEntityLabel('ecommerceSections', body.sectionId, body.section || category.name || 'Equipo tactico');
   const product = {
     id,
+    brand: brand.name,
+    brandId: brand.id,
     badge: body.badge || 'POS',
-    category,
+    category: category.name,
+    categoryId: category.id,
+    cost,
     createdAt: new Date().toISOString(),
     createdBy: user.id,
     image: body.image || 'https://images.unsplash.com/photo-1530124566582-a618bc2615dc?auto=format&fit=crop&w=500&q=80',
@@ -170,11 +190,90 @@ async function saveCustomProduct(body, user) {
     oldPrice: body.oldPrice ? Number(body.oldPrice) : null,
     price,
     rating: Number(body.rating) || 4,
-    section,
+    section: section.name,
+    sectionId: section.id,
+    store: store.name,
+    storeId: store.id,
+    subcategory: subcategory.name,
+    subcategoryId: subcategory.id,
     stock,
   };
 
   return db.createProduct(product);
+}
+
+async function updateCustomProduct(productId, body) {
+  const updates = {};
+  if (body.name !== undefined) updates.name = String(body.name).trim();
+  if (body.cost !== undefined) updates.cost = Number(body.cost || 0);
+  if (body.price !== undefined) updates.price = Number(body.price);
+  if (body.oldPrice !== undefined) updates.oldPrice = body.oldPrice ? Number(body.oldPrice) : null;
+  if (body.stock !== undefined) updates.stock = Number(body.stock);
+  if (body.badge !== undefined) updates.badge = body.badge || '';
+  if (body.image !== undefined) updates.image = body.image || 'https://images.unsplash.com/photo-1530124566582-a618bc2615dc?auto=format&fit=crop&w=500&q=80';
+  if (body.sectionId !== undefined || body.section !== undefined) {
+    const section = await resolveEntityLabel('ecommerceSections', body.sectionId, body.section || 'Equipo tactico');
+    updates.section = section.name;
+    updates.sectionId = section.id;
+  }
+  if (body.rating !== undefined) updates.rating = Number(body.rating) || 4;
+  if (body.categoryId !== undefined || body.category !== undefined) {
+    const category = await resolveEntityLabel('categories', body.categoryId, body.category || body.section);
+    updates.category = category.name;
+    updates.categoryId = category.id;
+  }
+  if (body.subcategoryId !== undefined || body.subcategory !== undefined) {
+    const subcategory = await resolveEntityLabel('subcategories', body.subcategoryId, body.subcategory || 'General');
+    updates.subcategory = subcategory.name;
+    updates.subcategoryId = subcategory.id;
+  }
+  if (body.brandId !== undefined || body.brand !== undefined) {
+    const brand = await resolveEntityLabel('brands', body.brandId, body.brand);
+    updates.brand = brand.name;
+    updates.brandId = brand.id;
+  }
+  if (body.storeId !== undefined || body.store !== undefined) {
+    const store = await resolveEntityLabel('stores', body.storeId, body.store);
+    updates.store = store.name;
+    updates.storeId = store.id;
+  }
+
+  if (!updates.name || !Number.isFinite(updates.cost) || updates.cost < 0 || !Number.isFinite(updates.price) || updates.price <= 0 || !Number.isFinite(updates.stock) || updates.stock < 0) {
+    const error = new Error('Nombre, costo, precio e inventario son requeridos');
+    error.status = 400;
+    throw error;
+  }
+
+  return db.updateProduct(productId, updates);
+}
+
+async function resolveEntityLabel(entity, id, fallbackName) {
+  const items = typeof db.listEntity === 'function' ? await db.listEntity(entity) : [];
+  const found = items.find((item) => item.id === id || item.name === fallbackName);
+  if (found) return { id: found.id, name: found.name };
+  const name = fallbackName || id || '';
+  return { id: id || slugify(name), name };
+}
+
+async function getAdminCatalog() {
+  const catalog = {};
+  for (const entity of adminEntities) {
+    catalog[entity] = typeof db.listEntity === 'function' ? await db.listEntity(entity) : [];
+  }
+  return catalog;
+}
+
+function buildEntityPayload(entity, body) {
+  const payload = { ...body };
+  if (entity === 'users') {
+    payload.role = body.role || 'cliente';
+    if (body.password) payload.passwordHash = hashPassword(body.password);
+  }
+  if (entity === 'ecommerceSections') {
+    payload.sortOrder = Number(body.sortOrder || 0);
+    payload.status = body.status || 'Activa';
+  }
+  return payload;
 }
 
 async function decrementInventory(items) {
@@ -242,7 +341,7 @@ async function filterProducts(searchParams) {
   const products = await getAllProducts();
 
   return products
-    .filter((product) => !q || normalize(`${product.name} ${product.category} ${product.section}`).includes(q))
+    .filter((product) => !q || normalize(`${product.name} ${product.category} ${product.subcategory || ''} ${product.section}`).includes(q))
     .filter((product) => !section || normalize(product.section) === section)
     .filter((product) => !category || normalize(product.category) === category)
     .map(formatProduct);
@@ -379,24 +478,62 @@ async function handleApi(req, res) {
 
   if (req.method === 'GET' && url.pathname === '/api/home') {
     const formattedProducts = (await getAllProducts()).map(formatProduct);
+    const catalog = await getAdminCatalog();
+    const dynamicCategories = catalog.categories?.length ? catalog.categories.map((category) => category.name) : categories;
+    const dynamicSections = (catalog.ecommerceSections?.length ? catalog.ecommerceSections : sections.map((name, index) => ({
+      id: slugify(name),
+      name,
+      sortOrder: index + 1,
+      status: 'Activa',
+    })))
+      .filter((section) => section.status !== 'Inactiva')
+      .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
     return send(res, 200, {
-      categories,
+      categories: dynamicCategories,
       categoryTiles,
       heroSlides,
       promos,
-      sections: sections.map((title) => ({
-        title,
-        products: formattedProducts.filter((product) => product.section === title),
+      sections: dynamicSections.map((section) => ({
+        title: section.name,
+        products: formattedProducts.filter((product) => product.sectionId === section.id || product.section === section.name),
       })),
     });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/categories') {
-    return send(res, 200, { categories });
+    const catalog = await getAdminCatalog();
+    return send(res, 200, { categories: catalog.categories?.length ? catalog.categories.map((category) => category.name) : categories });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/products') {
     return send(res, 200, { products: await filterProducts(url.searchParams) });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/catalog') {
+    await requireAuth(req, ['administrador', 'cajero']);
+    return send(res, 200, await getAdminCatalog());
+  }
+
+  const entityMatch = url.pathname.match(/^\/api\/admin\/(brands|categories|customers|ecommerceSections|permissions|stores|subcategories|suppliers|users)(?:\/([^/]+))?$/);
+  if (entityMatch) {
+    await requireAuth(req, ['administrador']);
+    const entity = entityMatch[1];
+    const entityId = entityMatch[2] ? decodeURIComponent(entityMatch[2]) : '';
+
+    if (req.method === 'GET') {
+      return send(res, 200, { [entity]: await db.listEntity(entity) });
+    }
+
+    if (req.method === 'POST' || req.method === 'PATCH') {
+      const body = await parseBody(req);
+      const items = await db.saveEntity(entity, buildEntityPayload(entity, { ...body, id: entityId || body.id }));
+      return send(res, req.method === 'POST' ? 201 : 200, { [entity]: items, catalog: await getAdminCatalog() });
+    }
+
+    if (req.method === 'DELETE') {
+      const items = await db.deleteEntity(entity, entityId);
+      return send(res, 200, { [entity]: items, catalog: await getAdminCatalog() });
+    }
   }
 
   if (url.pathname === '/api/admin/products') {
@@ -413,10 +550,17 @@ async function handleApi(req, res) {
   }
 
   const adminProductMatch = url.pathname.match(/^\/api\/admin\/products\/([^/]+)$/);
-  if (adminProductMatch && req.method === 'DELETE') {
+  if (adminProductMatch) {
     await requireAuth(req, ['administrador']);
-    await db.deleteProduct(decodeURIComponent(adminProductMatch[1]));
-    return send(res, 200, { products: (await getAllProducts()).map(formatProduct) });
+    if (req.method === 'PATCH') {
+      const product = await updateCustomProduct(decodeURIComponent(adminProductMatch[1]), await parseBody(req));
+      if (!product) return send(res, 404, { message: 'Producto no encontrado' });
+      return send(res, 200, { product: formatProduct(product), products: (await getAllProducts()).map(formatProduct) });
+    }
+    if (req.method === 'DELETE') {
+      await db.deleteProduct(decodeURIComponent(adminProductMatch[1]));
+      return send(res, 200, { products: (await getAllProducts()).map(formatProduct) });
+    }
   }
 
   if (req.method === 'GET' && url.pathname === '/api/orders') {

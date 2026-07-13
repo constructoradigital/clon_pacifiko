@@ -1,6 +1,17 @@
-# Base de datos PostgreSQL
+# Base de datos
 
 El backend usa PostgreSQL mediante `DATABASE_URL`.
+
+## Local rapido sin PostgreSQL
+
+Para desarrollo local puedes usar almacenamiento en archivo:
+
+```bash
+USE_FILE_DB=true
+npm run dev
+```
+
+Los datos se guardan en `server/storage/local-db.json`, que no se sube a Git.
 
 ## Local
 

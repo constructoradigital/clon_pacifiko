@@ -1,4 +1,10 @@
 require('dotenv').config({ quiet: true });
+
+if (process.env.USE_FILE_DB === 'true') {
+  module.exports = require('./file-db');
+  return;
+}
+
 const { Pool } = require('pg');
 const { products: seedProducts } = require('./data');
 
@@ -42,6 +48,7 @@ async function initializeDatabase(defaultUsers) {
       section text not null,
       category text not null,
       name text not null,
+      cost numeric(12, 2) not null default 0,
       price numeric(12, 2) not null,
       old_price numeric(12, 2),
       stock integer not null default 0,
@@ -93,6 +100,7 @@ async function initializeDatabase(defaultUsers) {
     alter table users add constraint users_role_check check (role in ('administrador', 'cajero', 'cliente'));
     alter table users add column if not exists phone text;
     alter table users add column if not exists address text;
+    alter table products add column if not exists cost numeric(12, 2) not null default 0;
     alter table orders add column if not exists user_id text references users(id) on delete set null;
 
     create index if not exists idx_products_category on products(category);
@@ -119,14 +127,15 @@ async function initializeDatabase(defaultUsers) {
 
   for (const product of seedProducts) {
     await query(
-      `insert into products (id, section, category, name, price, old_price, stock, rating, badge, image)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `insert into products (id, section, category, name, cost, price, old_price, stock, rating, badge, image)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        on conflict (id) do nothing`,
       [
         product.id,
         product.section,
         product.category,
         product.name,
+        product.cost || 0,
         product.price,
         product.oldPrice,
         product.stock,
@@ -144,6 +153,7 @@ function mapProduct(row) {
     category: row.category,
     createdAt: row.created_at,
     createdBy: row.created_by,
+    cost: Number(row.cost || 0),
     id: row.id,
     image: row.image,
     name: row.name,
@@ -223,14 +233,15 @@ async function findProduct(productId, client = pool) {
 
 async function createProduct(product) {
   const result = await query(
-    `insert into products (id, section, category, name, price, old_price, stock, rating, badge, image, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `insert into products (id, section, category, name, cost, price, old_price, stock, rating, badge, image, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      returning *`,
     [
       product.id,
       product.section,
       product.category,
       product.name,
+      product.cost || 0,
       product.price,
       product.oldPrice,
       product.stock,
